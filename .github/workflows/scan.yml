@@ -1,0 +1,53 @@
+name: مسح فيصل
+
+on:
+  schedule:
+    # 23:00 UTC من الاثنين إلى الجمعة = 02:00 بتوقيت الرياض، بعد إغلاق السوق الأمريكي
+    - cron: "0 23 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "نوع التشغيل"
+        type: choice
+        default: scan
+        options:
+          - scan
+          - check
+          - telegram-test
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: تشغيل
+        env:
+          MODE: ${{ github.event.inputs.mode }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          case "${MODE:-scan}" in
+            check) python3 scanner/scan.py --check ;;
+            telegram-test) python3 scanner/scan.py --telegram-test ;;
+            *) python3 scanner/scan.py ;;
+          esac
+
+      - name: حفظ النتائج
+        if: ${{ github.event.inputs.mode == '' || github.event.inputs.mode == 'scan' }}
+        run: |
+          git config user.name "scanner-bot"
+          git config user.email "scanner-bot@users.noreply.github.com"
+          git add docs/data.json docs/state.json
+          git diff --cached --quiet || git commit -m "نتائج المسح $(date -u +%F)"
+          git push
